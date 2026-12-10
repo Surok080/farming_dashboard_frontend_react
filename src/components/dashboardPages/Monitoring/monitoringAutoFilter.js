@@ -18,6 +18,9 @@ export const DEFAULT_FILTER_SETTINGS = {
 export const DEFAULT_REPORT_SETTINGS = {
   enabled: false,
   send_time: "07:30",
+  send_agro_zones_enabled: true,
+  send_equipment_enabled: false,
+  send_excel_enabled: false,
 };
 
 export const COLUMN_SORT_BY = {

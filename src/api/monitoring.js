@@ -48,10 +48,24 @@ export function postMonitoringSendToChat(rowIds, providers = null) {
 }
 
 /**
- * POST /monitoring/download — скачать данные за вчера (фоновая задача)
+ * POST /monitoring/download/period — фоновая загрузка за период
+ * @param {{ start: string, stop: string, allowUnfiltered?: boolean }} params — start/stop в ДД-ММ-ГГГГ
  */
-export function postMonitoringDownloadYesterday() {
-  return httpService.post("/monitoring/download");
+export function postMonitoringDownloadPeriod({ start, stop, allowUnfiltered = false }) {
+  return httpService.post("/monitoring/download/period", null, {
+    params: {
+      start,
+      stop,
+      allow_unfiltered: allowUnfiltered,
+    },
+  });
+}
+
+/**
+ * GET /monitoring/download/period/{id} — статус фоновой загрузки за период
+ */
+export function getMonitoringDownloadPeriodStatus(downloadId) {
+  return httpService.get(`/monitoring/download/period/${downloadId}`);
 }
 
 /**
