@@ -398,7 +398,8 @@ const MonitoringSettingsDialog = ({ open, onClose, onFilterSaved }) => {
   };
 
   const filterFieldsDisabled = !filterEnabled || settingsLoading || saving;
-  const filterSwitchDisabled = settingsLoading || saving || filterSwitchLoading;
+  const filterSwitchDisabled =
+    settingsLoading || saving || filterSwitchLoading || periodDownload.busy;
   const reportSwitchDisabled = settingsLoading || saving || reportSwitchLoading;
   const reportMailingsDisabled = settingsLoading || saving || !reportEnabled;
 
@@ -596,8 +597,8 @@ const MonitoringSettingsDialog = ({ open, onClose, onFilterSaved }) => {
             fieldErrors={periodDownload.fieldErrors}
             maxDate={periodDownload.maxDate}
             busy={periodDownload.busy}
+            starting={periodDownload.starting}
             status={periodDownload.status}
-            progressPercent={periodDownload.progressPercent}
             statusLabel={periodDownload.statusLabel}
             resultMessage={periodDownload.resultMessage}
             onStartDownload={periodDownload.startDownload}

@@ -16,6 +16,21 @@ const STATUS_LABELS = {
   [PERIOD_STATUS.FAILED]: "Ошибка",
 };
 
+export const periodStatusLabel = (status) => STATUS_LABELS[status] || "";
+
+/**
+ * Текст фазы для UI: сначала строка с бэка (`status_message`), иначе запасной ярлык по status.
+ * @param {{ status?: string|null, status_message?: string|null, message?: string|null }} data
+ */
+export const resolvePeriodStatusText = (data) => {
+  const fromApi =
+    (typeof data?.status_message === "string" && data.status_message.trim()) ||
+    (typeof data?.message === "string" && data.message.trim()) ||
+    "";
+  if (fromApi) return fromApi;
+  return periodStatusLabel(data?.status) || "";
+};
+
 /** Вчерашняя календарная дата по Europe/Moscow в YYYY-MM-DD. */
 export const getYesterdayMoscowInputValue = () => {
   const parts = new Intl.DateTimeFormat("en-CA", {
@@ -87,8 +102,6 @@ export const validatePeriodInputs = (startInput, stopInput) => {
 
   return null;
 };
-
-export const periodStatusLabel = (status) => STATUS_LABELS[status] || "";
 
 export const isPeriodDownloadActive = (status) =>
   status === PERIOD_STATUS.QUEUED || status === PERIOD_STATUS.RUNNING;

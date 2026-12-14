@@ -13,8 +13,8 @@ import {
   getConflictDetailCode,
   getYesterdayMoscowInputValue,
   isPeriodDownloadActive,
-  periodStatusLabel,
   readStoredPeriodDownloadId,
+  resolvePeriodStatusText,
   toApiPeriodDate,
   validatePeriodInputs,
   writeStoredPeriodDownloadId,
@@ -24,16 +24,17 @@ const FAILED_USER_MESSAGE = "Не удалось загрузить данные
 
 const applyStatusPayload = (data) => {
   const status = data?.status ?? null;
-  const progress =
-    typeof data?.progress_percent === "number" && Number.isFinite(data.progress_percent)
-      ? Math.max(0, Math.min(100, Math.floor(data.progress_percent)))
-      : 0;
   return {
     status,
-    progressPercent: progress,
-    statusLabel: periodStatusLabel(status),
+    statusLabel: resolvePeriodStatusText(data),
     resultMessage: status === PERIOD_STATUS.FAILED ? FAILED_USER_MESSAGE : "",
   };
+};
+
+const resetTerminalUi = (setters) => {
+  setters.setStatus(null);
+  setters.setStatusLabel("");
+  setters.setResultMessage("");
 };
 
 /**
@@ -47,7 +48,6 @@ export function useMonitoringPeriodDownload({ open }) {
   const [stopInput, setStopInputState] = useState(yesterday);
   const [fieldErrors, setFieldErrors] = useState({ start: "", stop: "" });
   const [status, setStatus] = useState(null);
-  const [progressPercent, setProgressPercent] = useState(0);
   const [statusLabel, setStatusLabel] = useState("");
   const [resultMessage, setResultMessage] = useState("");
   const [starting, setStarting] = useState(false);
@@ -57,6 +57,11 @@ export function useMonitoringPeriodDownload({ open }) {
   const cancelledRef = useRef(false);
   const pendingPeriodRef = useRef({ start: "", stop: "" });
   const downloadIdRef = useRef(null);
+  const statusRef = useRef(null);
+
+  useEffect(() => {
+    statusRef.current = status;
+  }, [status]);
 
   const setStartInput = useCallback((value) => {
     setStartInputState(sanitizeDateInputYear(value));
@@ -75,14 +80,19 @@ export function useMonitoringPeriodDownload({ open }) {
     }
   }, []);
 
+  const clearTerminalStorage = useCallback(() => {
+    clearStoredPeriodDownloadId();
+    downloadIdRef.current = null;
+  }, []);
+
   const applyRemote = useCallback((data) => {
     const next = applyStatusPayload(data);
     setStatus(next.status);
-    setProgressPercent(next.progressPercent);
     setStatusLabel(next.statusLabel);
     setResultMessage(next.resultMessage);
     if (data?.id) {
       downloadIdRef.current = data.id;
+      // id держим до закрытия настроек после финала: иначе «Готово» не покажется при повторном входе
       writeStoredPeriodDownloadId(data.id);
     }
     return next;
@@ -97,19 +107,15 @@ export function useMonitoringPeriodDownload({ open }) {
       } catch (error) {
         if (cancelledRef.current) return null;
         if (error?.response?.status === 404) {
-          clearStoredPeriodDownloadId();
-          downloadIdRef.current = null;
+          clearTerminalStorage();
           stopPolling();
-          setStatus(null);
-          setProgressPercent(0);
-          setStatusLabel("");
-          setResultMessage("");
+          resetTerminalUi({ setStatus, setStatusLabel, setResultMessage });
           return null;
         }
         return null;
       }
     },
-    [applyRemote, stopPolling],
+    [applyRemote, clearTerminalStorage, stopPolling],
   );
 
   const startPolling = useCallback(
@@ -129,6 +135,7 @@ export function useMonitoringPeriodDownload({ open }) {
     async ({ start, stop, allowUnfiltered }) => {
       setStarting(true);
       setResultMessage("");
+      setStatusLabel("Запускаем…");
       setAutoFilterPromptOpen(false);
       pendingPeriodRef.current = { start, stop };
       try {
@@ -145,6 +152,7 @@ export function useMonitoringPeriodDownload({ open }) {
         if (cancelledRef.current) return;
         const code = getConflictDetailCode(error);
         if (error?.response?.status === 409 && code === "auto_filter_disabled") {
+          setStatusLabel("");
           setAutoFilterPromptOpen(true);
           return;
         }
@@ -157,6 +165,7 @@ export function useMonitoringPeriodDownload({ open }) {
           }
           return;
         }
+        setStatusLabel("");
         enqueueSnackbar(getApiErrorMessage(error, "Не удалось запустить загрузку"), {
           variant: "error",
         });
@@ -221,8 +230,14 @@ export function useMonitoringPeriodDownload({ open }) {
 
   useEffect(() => {
     cancelledRef.current = false;
+
     if (!open) {
       stopPolling();
+      // Закрыли настройки: «Готово»/ошибку больше не поднимаем; активную задачу оставляем в storage
+      if (!isPeriodDownloadActive(statusRef.current)) {
+        clearTerminalStorage();
+        resetTerminalUi({ setStatus, setStatusLabel, setResultMessage });
+      }
       return undefined;
     }
 
@@ -236,20 +251,22 @@ export function useMonitoringPeriodDownload({ open }) {
     if (storedId) {
       downloadIdRef.current = storedId;
       fetchStatus(storedId).then((next) => {
-        if (next && isPeriodDownloadActive(next.status)) startPolling(storedId);
+        if (!next) return;
+        if (isPeriodDownloadActive(next.status)) {
+          startPolling(storedId);
+          return;
+        }
+        // Терминальный статус при открытии: показали один раз, id из storage уже снят в applyRemote
       });
     } else {
-      setStatus(null);
-      setProgressPercent(0);
-      setStatusLabel("");
-      setResultMessage("");
+      resetTerminalUi({ setStatus, setStatusLabel, setResultMessage });
     }
 
     return () => {
       cancelledRef.current = true;
       stopPolling();
     };
-  }, [open, fetchStatus, startPolling, stopPolling]);
+  }, [open, clearTerminalStorage, fetchStatus, startPolling, stopPolling]);
 
   const busy = starting || isPeriodDownloadActive(status);
 
@@ -260,7 +277,6 @@ export function useMonitoringPeriodDownload({ open }) {
     setStopInput,
     fieldErrors,
     status,
-    progressPercent,
     statusLabel,
     resultMessage,
     busy,

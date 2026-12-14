@@ -26,8 +26,8 @@ const PeriodDownloadSection = ({
   fieldErrors,
   maxDate,
   busy,
+  starting = false,
   status,
-  progressPercent,
   statusLabel,
   resultMessage,
   onStartDownload,
@@ -37,9 +37,11 @@ const PeriodDownloadSection = ({
   onDismissAutoFilterPrompt,
   filterActionLoading = false,
 }) => {
-  const showProgress = status === PERIOD_STATUS.QUEUED || status === PERIOD_STATUS.RUNNING;
+  const showProgress =
+    starting || status === PERIOD_STATUS.QUEUED || status === PERIOD_STATUS.RUNNING;
   const showResult =
-    status === PERIOD_STATUS.SUCCESS || status === PERIOD_STATUS.FAILED || Boolean(resultMessage);
+    !showProgress &&
+    (status === PERIOD_STATUS.SUCCESS || status === PERIOD_STATUS.FAILED || Boolean(resultMessage));
 
   return (
     <Box>
@@ -55,7 +57,7 @@ const PeriodDownloadSection = ({
               flexWrap: "wrap",
               alignItems: "flex-start",
               gap: 1.5,
-              mb: 1,
+              mb: 0.5,
             }}
           >
             <TextField
@@ -106,21 +108,23 @@ const PeriodDownloadSection = ({
             </IconButton>
           </Box>
 
-          <Typography variant="body2" color="text.secondary" sx={{ mb: showProgress || showResult ? 1.5 : 0 }}>
-            Выгрузить данные за период до 1 месяца
+          <Typography
+            variant="caption"
+            color="text.disabled"
+            sx={{ display: "block", mb: showProgress || showResult ? 1.5 : 0 }}
+          >
+            За один раз допускается выгрузка за период не более 1 месяца
           </Typography>
 
           {showProgress ? (
             <Box sx={{ mt: 0.5 }}>
-              <Box sx={{ display: "flex", justifyContent: "space-between", mb: 0.5 }}>
-                <Typography variant="body2">{statusLabel || "Скачивается"}</Typography>
-                <Typography variant="body2">{`${progressPercent}%`}</Typography>
-              </Box>
+              <Typography variant="body2" color="text.secondary" sx={{ mb: 0.75 }}>
+                {statusLabel || "Скачивается"}
+              </Typography>
               <LinearProgress
-                variant="determinate"
-                value={progressPercent}
+                variant="indeterminate"
                 sx={{
-                  height: 8,
+                  height: 6,
                   borderRadius: 1,
                   backgroundColor: "rgba(98, 166, 93, 0.2)",
                   "& .MuiLinearProgress-bar": { backgroundColor: "#62A65D" },
@@ -129,12 +133,12 @@ const PeriodDownloadSection = ({
             </Box>
           ) : null}
 
-          {showResult && !showProgress ? (
+          {showResult ? (
             <Alert
               severity={status === PERIOD_STATUS.FAILED ? "error" : "success"}
               sx={{ mt: 1, textAlign: "left" }}
             >
-              {statusLabel}
+              {statusLabel || (status === PERIOD_STATUS.FAILED ? "Ошибка" : "Готово")}
               {resultMessage ? ` — ${resultMessage}` : ""}
             </Alert>
           ) : null}
