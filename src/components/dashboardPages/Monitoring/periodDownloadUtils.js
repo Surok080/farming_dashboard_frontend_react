@@ -19,14 +19,11 @@ const STATUS_LABELS = {
 export const periodStatusLabel = (status) => STATUS_LABELS[status] || "";
 
 /**
- * Текст фазы для UI: сначала строка с бэка (`status_message`), иначе запасной ярлык по status.
- * @param {{ status?: string|null, status_message?: string|null, message?: string|null }} data
+ * Текст фазы для UI: сначала `status_text` с бэка, иначе запасной ярлык по status.
+ * @param {{ status?: string|null, status_text?: string|null }} data
  */
 export const resolvePeriodStatusText = (data) => {
-  const fromApi =
-    (typeof data?.status_message === "string" && data.status_message.trim()) ||
-    (typeof data?.message === "string" && data.message.trim()) ||
-    "";
+  const fromApi = typeof data?.status_text === "string" ? data.status_text.trim() : "";
   if (fromApi) return fromApi;
   return periodStatusLabel(data?.status) || "";
 };
