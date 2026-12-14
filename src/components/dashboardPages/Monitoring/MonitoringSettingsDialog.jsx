@@ -30,6 +30,9 @@ import {
 } from "../../../api/monitoring";
 import { DEFAULT_FILTER_SETTINGS, DEFAULT_REPORT_SETTINGS, isSendTimeAllowed } from "./monitoringAutoFilter";
 import { formatSecondsAsTime, parseTimeToSeconds } from "./monitoringUtils";
+import PeriodDownloadSection from "./PeriodDownloadSection";
+import ReportMailingsSection from "./ReportMailingsSection";
+import { useMonitoringPeriodDownload } from "./useMonitoringPeriodDownload";
 
 const EMPTY_FIELD_ERRORS = {
   percent: "",
@@ -56,6 +59,8 @@ const pickNumber = (value, fallback) => {
   return Number.isFinite(n) ? n : fallback;
 };
 
+const pickBool = (value, fallback) => (value == null ? Boolean(fallback) : Boolean(value));
+
 const asObject = (data) => (data && typeof data === "object" && !Array.isArray(data) ? data : {});
 
 const filterFieldsFrom = (data, fallback) => {
@@ -78,6 +83,9 @@ const reportFieldsFrom = (data, fallback) => {
   return {
     enabled: source.enabled == null ? Boolean(base.enabled) : Boolean(source.enabled),
     send_time: match ? match[1] : raw || base.send_time,
+    send_agro_zones_enabled: pickBool(source.send_agro_zones_enabled, base.send_agro_zones_enabled),
+    send_equipment_enabled: pickBool(source.send_equipment_enabled, base.send_equipment_enabled),
+    send_excel_enabled: pickBool(source.send_excel_enabled, base.send_excel_enabled),
   };
 };
 
@@ -106,7 +114,12 @@ const MonitoringSettingsDialog = ({ open, onClose, onFilterSaved }) => {
   const [maxSpeedInput, setMaxSpeedInput] = useState(String(DEFAULT_FILTER_SETTINGS.max_speed_kmh));
   const [reportEnabled, setReportEnabled] = useState(DEFAULT_REPORT_SETTINGS.enabled);
   const [sendTime, setSendTime] = useState(DEFAULT_REPORT_SETTINGS.send_time);
+  const [sendAgroZones, setSendAgroZones] = useState(DEFAULT_REPORT_SETTINGS.send_agro_zones_enabled);
+  const [sendEquipment, setSendEquipment] = useState(DEFAULT_REPORT_SETTINGS.send_equipment_enabled);
+  const [sendExcel, setSendExcel] = useState(DEFAULT_REPORT_SETTINGS.send_excel_enabled);
   const [fieldErrors, setFieldErrors] = useState(EMPTY_FIELD_ERRORS);
+
+  const periodDownload = useMonitoringPeriodDownload({ open });
 
   const applyFilterFields = useCallback((fields) => {
     const next = {
@@ -125,13 +138,20 @@ const MonitoringSettingsDialog = ({ open, onClose, onFilterSaved }) => {
   }, []);
 
   const applyReportFields = useCallback((fields) => {
+    const hasText = Boolean(fields.send_agro_zones_enabled || fields.send_equipment_enabled);
     const next = {
       enabled: Boolean(fields.enabled),
       send_time: fields.send_time,
+      send_agro_zones_enabled: Boolean(fields.send_agro_zones_enabled),
+      send_equipment_enabled: Boolean(fields.send_equipment_enabled),
+      send_excel_enabled: hasText ? Boolean(fields.send_excel_enabled) : false,
     };
     persistedReportRef.current = next;
     setReportEnabled(next.enabled);
     setSendTime(next.send_time);
+    setSendAgroZones(next.send_agro_zones_enabled);
+    setSendEquipment(next.send_equipment_enabled);
+    setSendExcel(next.send_excel_enabled);
   }, []);
 
   useEffect(() => {
@@ -218,12 +238,10 @@ const MonitoringSettingsDialog = ({ open, onClose, onFilterSaved }) => {
         try {
           const reportRes = await getAutoReportSettings();
           const report = reportFieldsFrom(reportRes?.data, persistedReportRef.current);
-          persistedReportRef.current = report;
-          setReportEnabled(report.enabled);
+          applyReportFields(report);
         } catch (reportError) {
           if (reportError?.response?.status === 404) {
-            persistedReportRef.current = { ...persistedReportRef.current, enabled: false };
-            setReportEnabled(false);
+            applyReportFields({ ...persistedReportRef.current, enabled: false });
           }
         }
       }
@@ -236,6 +254,15 @@ const MonitoringSettingsDialog = ({ open, onClose, onFilterSaved }) => {
     }
   };
 
+  const enableAutoFilterForPeriod = useCallback(async () => {
+    const payload = { ...persistedFilterRef.current, enabled: true };
+    const res = await postMonitoringFilterSettings(payload);
+    const saved = filterFieldsFrom(res?.data, payload);
+    persistedFilterRef.current = saved;
+    setFilterEnabled(saved.enabled);
+    onFilterSaved?.(saved);
+  }, [onFilterSaved]);
+
   const handleReportToggle = async (event) => {
     const next = event.target.checked;
     if (reportSwitchLoading || settingsLoading || savingRef.current) return;
@@ -243,12 +270,14 @@ const MonitoringSettingsDialog = ({ open, onClose, onFilterSaved }) => {
     const payload = {
       enabled: next,
       send_time: persistedReportRef.current.send_time,
+      send_agro_zones_enabled: sendAgroZones,
+      send_equipment_enabled: sendEquipment,
+      send_excel_enabled: sendExcel,
     };
     try {
       const res = await postAutoReportSettings(payload);
       const saved = reportFieldsFrom(res?.data, payload);
-      persistedReportRef.current = saved;
-      setReportEnabled(saved.enabled);
+      applyReportFields(saved);
     } catch (error) {
       enqueueSnackbar(getApiErrorMessage(error, "Не удалось изменить уведомления"), {
         variant: "error",
@@ -276,6 +305,24 @@ const MonitoringSettingsDialog = ({ open, onClose, onFilterSaved }) => {
     }
   };
 
+  const handleAgroZonesChange = (checked) => {
+    setSendAgroZones(checked);
+    if (!checked && !sendEquipment) setSendExcel(false);
+  };
+
+  const handleEquipmentChange = (checked) => {
+    setSendEquipment(checked);
+    if (!checked && !sendAgroZones) setSendExcel(false);
+  };
+
+  const handleExcelChange = (checked) => {
+    if (!(sendAgroZones || sendEquipment)) {
+      setSendExcel(false);
+      return;
+    }
+    setSendExcel(checked);
+  };
+
   const handleSave = async () => {
     if (savingRef.current || settingsLoading || loadFailed) return;
 
@@ -301,6 +348,7 @@ const MonitoringSettingsDialog = ({ open, onClose, onFilterSaved }) => {
     setFieldErrors(nextErrors);
     if (nextErrors.percent || nextErrors.interval || nextErrors.speed || nextErrors.sendTime) return;
 
+    const hasTextReport = sendAgroZones || sendEquipment;
     const filterPayload = {
       enabled: Boolean(filterEnabled),
       min_agro_zone_percent: percent,
@@ -311,6 +359,9 @@ const MonitoringSettingsDialog = ({ open, onClose, onFilterSaved }) => {
     const reportPayload = {
       enabled: Boolean(reportEnabled),
       send_time: sendTime,
+      send_agro_zones_enabled: Boolean(sendAgroZones),
+      send_equipment_enabled: Boolean(sendEquipment),
+      send_excel_enabled: hasTextReport ? Boolean(sendExcel) : false,
     };
 
     savingRef.current = true;
@@ -347,8 +398,10 @@ const MonitoringSettingsDialog = ({ open, onClose, onFilterSaved }) => {
   };
 
   const filterFieldsDisabled = !filterEnabled || settingsLoading || saving;
-  const filterSwitchDisabled = settingsLoading || saving || filterSwitchLoading;
+  const filterSwitchDisabled =
+    settingsLoading || saving || filterSwitchLoading || periodDownload.busy;
   const reportSwitchDisabled = settingsLoading || saving || reportSwitchLoading;
+  const reportMailingsDisabled = settingsLoading || saving || !reportEnabled;
 
   return (
     <Dialog open={open} onClose={onClose} maxWidth="md" fullWidth>
@@ -366,54 +419,54 @@ const MonitoringSettingsDialog = ({ open, onClose, onFilterSaved }) => {
             alignItems: "start",
           }}
         >
-            <Card variant="outlined">
-              <CardContent>
-                <Typography variant="subtitle1" sx={{ fontWeight: 600, mb: 1 }}>
-                  Автозагрузка данных
-                </Typography>
-                <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
-                  Загрузка данных из SMSR (ФортМонитор) за предыдущий календарный день.
-                </Typography>
+          <Card variant="outlined">
+            <CardContent>
+              <Typography variant="subtitle1" sx={{ fontWeight: 600, mb: 1 }}>
+                Автозагрузка данных
+              </Typography>
+              <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
+                Загрузка данных из SMSR (ФортМонитор) за предыдущий календарный день.
+              </Typography>
 
-                <Typography variant="subtitle2" sx={{ mb: 1, fontWeight: 600 }}>
-                  Автоскачивание
-                </Typography>
-                <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
-                  Каждое утро автоматически скачиваются данные за предыдущий день.
-                </Typography>
+              <Typography variant="subtitle2" sx={{ mb: 1, fontWeight: 600 }}>
+                Автоскачивание
+              </Typography>
+              <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
+                Каждое утро автоматически скачиваются данные за предыдущий день.
+              </Typography>
 
-                {statusLoading ? (
-                  <Box display="flex" alignItems="center" gap={1}>
-                    <CircularProgress size={20} sx={{ color: "#62A65D" }} />
-                    <Typography variant="body2" color="text.secondary">
-                      Загрузка статуса…
+              {statusLoading ? (
+                <Box display="flex" alignItems="center" gap={1}>
+                  <CircularProgress size={20} sx={{ color: "#62A65D" }} />
+                  <Typography variant="body2" color="text.secondary">
+                    Загрузка статуса…
+                  </Typography>
+                </Box>
+              ) : (
+                <FormControlLabel
+                  sx={{ ml: 0, alignItems: "flex-start" }}
+                  control={
+                    <Switch
+                      checked={autoEnabled}
+                      onChange={handleToggleAuto}
+                      disabled={toggleLoading || statusLoading}
+                      color="success"
+                      inputProps={{ "aria-label": "Автоскачивание" }}
+                    />
+                  }
+                  label={
+                    <Typography variant="body2" sx={{ fontWeight: 500 }}>
+                      {autoEnabled ? "Включено" : "Выключено"}
                     </Typography>
-                  </Box>
-                ) : (
-                  <FormControlLabel
-                    sx={{ ml: 0, alignItems: "flex-start" }}
-                    control={
-                      <Switch
-                        checked={autoEnabled}
-                        onChange={handleToggleAuto}
-                        disabled={toggleLoading || statusLoading}
-                        color="success"
-                        inputProps={{ "aria-label": "Автоскачивание" }}
-                      />
-                    }
-                    label={
-                      <Typography variant="body2" sx={{ fontWeight: 500 }}>
-                        {autoEnabled ? "Включено" : "Выключено"}
-                      </Typography>
-                    }
-                  />
-                )}
+                  }
+                />
+              )}
 
-                <Alert severity="info" sx={{ mt: 2, textAlign: "left" }}>
-                  Для скачивания нужна настроенная интеграция SMSR в разделе «Внешние сервисы».
-                </Alert>
-              </CardContent>
-            </Card>
+              <Alert severity="info" sx={{ mt: 2, textAlign: "left" }}>
+                Для скачивания нужна настроенная интеграция SMSR в разделе «Внешние сервисы».
+              </Alert>
+            </CardContent>
+          </Card>
 
           <Card variant="outlined">
             <CardContent>
@@ -536,7 +589,37 @@ const MonitoringSettingsDialog = ({ open, onClose, onFilterSaved }) => {
             </CardContent>
           </Card>
 
-          <Card variant="outlined" sx={{ gridColumn: { md: "1 / -1" } }}>
+          <PeriodDownloadSection
+            startInput={periodDownload.startInput}
+            stopInput={periodDownload.stopInput}
+            onStartChange={periodDownload.setStartInput}
+            onStopChange={periodDownload.setStopInput}
+            fieldErrors={periodDownload.fieldErrors}
+            maxDate={periodDownload.maxDate}
+            busy={periodDownload.busy}
+            starting={periodDownload.starting}
+            status={periodDownload.status}
+            statusLabel={periodDownload.statusLabel}
+            resultMessage={periodDownload.resultMessage}
+            onStartDownload={periodDownload.startDownload}
+            autoFilterPromptOpen={periodDownload.autoFilterPromptOpen}
+            onConfirmEnableFilter={() => periodDownload.confirmEnableFilter(enableAutoFilterForPeriod)}
+            onConfirmAllowUnfiltered={periodDownload.confirmAllowUnfiltered}
+            onDismissAutoFilterPrompt={periodDownload.dismissAutoFilterPrompt}
+            filterActionLoading={filterSwitchLoading}
+          />
+
+          <ReportMailingsSection
+            agroZonesEnabled={sendAgroZones}
+            equipmentEnabled={sendEquipment}
+            excelEnabled={sendExcel}
+            onAgroZonesChange={handleAgroZonesChange}
+            onEquipmentChange={handleEquipmentChange}
+            onExcelChange={handleExcelChange}
+            disabled={reportMailingsDisabled}
+          />
+
+          <Card variant="outlined">
             <CardContent>
               <Typography variant="subtitle1" sx={{ fontWeight: 600, mb: 1 }}>
                 Автоматизированные уведомления
@@ -557,7 +640,7 @@ const MonitoringSettingsDialog = ({ open, onClose, onFilterSaved }) => {
                 }
                 label={
                   <Typography variant="body2" sx={{ fontWeight: 500 }}>
-                      {reportEnabled ? "Включено" : "Выключено"}
+                    {reportEnabled ? "Включено" : "Выключено"}
                   </Typography>
                 }
               />

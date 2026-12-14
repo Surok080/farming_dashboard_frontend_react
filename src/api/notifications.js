@@ -31,7 +31,8 @@ export function getAutoReportSettings() {
 
 /**
  * POST /notifications/auto-report/settings
- * Тело только `{ enabled, send_time }`. Пороги не передавать.
+ * Тело: `{ enabled, send_time, send_agro_zones_enabled, send_equipment_enabled, send_excel_enabled }`.
+ * Пороги фильтра не передавать. Три флага видов отчёта слать явно.
  */
 export function postAutoReportSettings(payload) {
   return httpService.post("/notifications/auto-report/settings", payload);
